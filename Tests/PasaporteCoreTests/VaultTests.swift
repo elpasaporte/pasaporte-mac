@@ -139,7 +139,9 @@ struct VaultTests {
                 verificationRequired: false))
         #expect(assertion.authenticatorData.suffix(4) == Data([0, 0, 0, 42]))
         let stored = try fake.text("passkeys/example.com/bob")
-        #expect(stored == "pw\npasskey: \(counting.replacingOccurrences(of: "\"signCount\":41", with: "\"signCount\":42"))\nnote: kept\n")
+        // Only the counter moves; the creation time may also hold ":41".
+        let advanced = counting.replacingOccurrences(of: "\"signCount\":41", with: "\"signCount\":42")
+        #expect(stored == "pw\npasskey: \(advanced)\nnote: kept\n")
     }
 
     @Test func noPasskeyForASiteIsSaid() throws {
