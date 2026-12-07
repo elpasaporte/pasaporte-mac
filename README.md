@@ -2,7 +2,7 @@
 
 ![El Pasaporte logo: a passport with a key on its cover](https://raw.githubusercontent.com/elpasaporte/.github/main/brand/logo.svg)
 
-pasaporte-mac gives Safari and every Mac app the passwords and passkeys of a [gopass](https://github.com/gopasspw/gopass) password store, through an AutoFill credential provider extension. It is one of the [elpasaporte](https://github.com/elpasaporte) tools, which bring one gopass store to every device: [passwords-droid](https://github.com/elpasaporte/passwords-droid) is the Android client and [puente](https://github.com/elpasaporte/puente) the browser extension.
+pasaporte-mac gives Safari and every Mac app the passwords and passkeys of a [gopass](https://github.com/gopasspw/gopass) password store, through an AutoFill credential provider extension. It is one of the [elpasaporte](https://github.com/elpasaporte) tools, which bring one gopass store to every device: [pasaporte-android](https://github.com/elpasaporte/pasaporte-android) is the Android client and [puente](https://github.com/elpasaporte/puente) the browser extension.
 
 **Status: the app target is not yet built on this machine.** The core package (`PasaporteCore`) and the login agent build, and their tests pass, with the command line tools alone. The app and its AutoFill extension are sources that type-check against the macOS SDK, and `project.yml` describes their Xcode project, but they need Xcode to become an app bundle. CI on GitHub Actions has Xcode and builds them unsigned. Nobody has run the app or the extension yet.
 
@@ -18,7 +18,7 @@ Every secret comes from `gopass show --password` or `gopass show --noparsing --u
 
 ## Passkeys
 
-`PasaporteCore` reads and writes gopass 1.17.6's passkeys byte for byte, as passwords-droid does: one `passkey: <json>` line (schema `v` 1, gopass's member order, PKCS#8 keys in Go's encoding) in `passkeys/<rp-id>/<account>`, found in any folder named `passkeys`. ES256 and EdDSA keys sign with CryptoKit and RS256 keys with the Security framework. The authenticator data carries gopass's AAGUID and the BE and BS flags, the attestation is `none`, and the counter stays 0 for synced passkeys; a passkey with `signCount > 0` is advanced and committed before it signs. The tests check all of this against `gopass-1.17.6.json`, which gopass's own Go code made; the same vectors live in [formato](https://github.com/elpasaporte/formato).
+`PasaporteCore` reads and writes gopass 1.17.6's passkeys byte for byte, as pasaporte-android does: one `passkey: <json>` line (schema `v` 1, gopass's member order, PKCS#8 keys in Go's encoding) in `passkeys/<rp-id>/<account>`, found in any folder named `passkeys`. ES256 and EdDSA keys sign with CryptoKit and RS256 keys with the Security framework. The authenticator data carries gopass's AAGUID and the BE and BS flags, the attestation is `none`, and the counter stays 0 for synced passkeys; a passkey with `signCount > 0` is advanced and committed before it signs. The tests check all of this against `gopass-1.17.6.json`, which gopass's own Go code made; the same vectors live in [formato](https://github.com/elpasaporte/formato).
 
 ## Settings
 

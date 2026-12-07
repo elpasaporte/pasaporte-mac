@@ -272,7 +272,7 @@ public struct Vault: Sendable {
     }
 
     /// gopass's passkey store commits with no message of its own; this is the
-    /// wording passwords-droid uses for the same change.
+    /// wording pasaporte-android uses for the same change.
     private func write(_ name: String, _ text: String) throws(VaultError) {
         do {
             try gopass.write(name, text: text, message: "Save secret: \(name)")

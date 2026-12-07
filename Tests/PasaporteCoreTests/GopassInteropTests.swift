@@ -5,7 +5,7 @@ import Testing
 
 @testable import PasaporteCore
 
-/// Against `gopass-1.17.6.json` (copied from passwords-droid): passkeys made
+/// Against `gopass-1.17.6.json` (copied from pasaporte-android): passkeys made
 /// by gopass's own `pkg/passkey` v1.17.6 (test keys, made for that file), with
 /// the authenticator data, attestation object and signatures gopass computed
 /// for them. Reading those lines here must give the same bytes.

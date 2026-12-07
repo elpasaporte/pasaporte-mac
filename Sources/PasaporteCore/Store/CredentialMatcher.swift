@@ -13,7 +13,7 @@ import Foundation
 /// Better matches come first. Nothing is guessed from substrings: `bank.com`
 /// must not offer the passwords kept under `mybank.com`.
 ///
-/// The rules of passwords-droid's `CredentialMatcher`, with its tests; `apple`
+/// The rules of pasaporte-android's `CredentialMatcher`, with its tests; `apple`
 /// joins the labels too generic to name a brand, as `google` is there.
 public enum CredentialMatcher {
     public enum Target: Sendable, Equatable, Codable {

@@ -3,7 +3,7 @@ import Testing
 
 @testable import PasaporteCore
 
-/// The cases of passwords-droid's `CredentialMatcherTest`, with Mac bundle identifiers for apps.
+/// The cases of pasaporte-android's `CredentialMatcherTest`, with Mac bundle identifiers for apps.
 struct CredentialMatcherTests {
     private let store = [
         "aveehealth/miro.com/parham",
