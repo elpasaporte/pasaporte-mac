@@ -45,9 +45,15 @@ targets:
       - name: Install the login agent's launchd plist
         script: |
           set -eu
+          # An unsigned build (CI) has no team; its agent could not run anyway.
+          team="${DEVELOPMENT_TEAM:-}"
+          if [ -z "$team" ]; then
+            echo "warning: DEVELOPMENT_TEAM is empty; the agent's plist names the team UNSIGNED."
+            team=UNSIGNED
+          fi
           folder="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Library/LaunchAgents"
           mkdir -p "$folder"
-          sed "s/@TEAM@/${DEVELOPMENT_TEAM}/g" "${SRCROOT}/Agent/agent.plist.in" \
+          sed "s/@TEAM@/${team}/g" "${SRCROOT}/Agent/agent.plist.in" \
             >"$folder/io.github.elpasaporte.pasaporte.agent.plist"
         inputFiles:
           - $(SRCROOT)/Agent/agent.plist.in
