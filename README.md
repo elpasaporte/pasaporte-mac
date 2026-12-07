@@ -1,5 +1,7 @@
 # pasaporte-mac: Spanish for "passport", on the Mac
 
+![El Pasaporte logo: a passport with a key on its cover](https://raw.githubusercontent.com/elpasaporte/.github/main/brand/logo.svg)
+
 pasaporte-mac gives Safari and every Mac app the passwords and passkeys of a [gopass](https://github.com/gopasspw/gopass) password store, through an AutoFill credential provider extension. It is one of the [elpasaporte](https://github.com/elpasaporte) tools, which bring one gopass store to every device: [passwords-droid](https://github.com/elpasaporte/passwords-droid) is the Android client and [puente](https://github.com/elpasaporte/puente) the browser extension.
 
 **Status: the app target is not yet built on this machine.** The core package (`PasaporteCore`) and the login agent build, and their tests pass, with the command line tools alone. The app and its AutoFill extension are sources that type-check against the macOS SDK, and `project.yml` describes their Xcode project, but they need Xcode to become an app bundle. CI on GitHub Actions has Xcode and builds them unsigned. Nobody has run the app or the extension yet.
