@@ -1,0 +1,43 @@
+# Pasaporte for macOS. Everything here runs with the command line tools; the
+# `app` recipe needs Xcode and XcodeGen.
+
+sources := "Package.swift Sources Tests App Extension"
+
+# List the recipes.
+default:
+    @just --list
+
+# Lint, build with warnings as errors, test, and type-check the app and the extension.
+ci: lint build test typecheck
+
+# Check the formatting.
+lint:
+    swift-format lint --strict --recursive {{ sources }}
+
+# Format every Swift file in place.
+fmt:
+    swift-format format --in-place --recursive {{ sources }}
+
+# Build the core and the agent, with warnings as errors.
+build:
+    swift build -Xswiftc -warnings-as-errors
+
+# Run the core's tests.
+test:
+    swift test
+
+# Type-check App/ and Extension/ against the macOS SDK and the built core, without Xcode.
+typecheck: build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    bin="$(swift build --show-bin-path)"
+    for part in App Extension; do
+        flags=(-typecheck -swift-version 6 -warnings-as-errors -target "$(uname -m)-apple-macos15.0" -I "$bin" -I "$bin/Modules")
+        [ "$part" = Extension ] && flags+=(-parse-as-library)
+        xcrun swiftc "${flags[@]}" "$part"/*.swift
+    done
+
+# Generate the Xcode project and build the app, its extension and the agent (needs Xcode and XcodeGen).
+app *settings:
+    xcodegen
+    xcodebuild -project Pasaporte.xcodeproj -scheme Pasaporte -configuration Debug -derivedDataPath build {{ settings }} build

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>io.github.elpasaporte.pasaporte.agent</string>
+	<key>BundleProgram</key>
+	<string>Contents/MacOS/pasaporte-agent</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>pasaporte-agent</string>
+		<string>@TEAM@.io.github.elpasaporte.pasaporte</string>
+		<string>anchor apple generic and identifier "io.github.elpasaporte.pasaporte.autofill" and certificate leaf[subject.OU] = "@TEAM@"</string>
+	</array>
+	<key>MachServices</key>
+	<dict>
+		<key>@TEAM@.io.github.elpasaporte.pasaporte.agent</key>
+		<true/>
+	</dict>
+	<key>AssociatedBundleIdentifiers</key>
+	<array>
+		<string>io.github.elpasaporte.pasaporte</string>
+	</array>
+</dict>
+</plist>

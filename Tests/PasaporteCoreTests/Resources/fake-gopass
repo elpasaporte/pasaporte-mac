@@ -1,0 +1,33 @@
+#!/bin/sh
+# A stand-in for gopass over a folder of plain text files named like
+# encrypted ones ($FAKE_STORE/<name>.gpg). It logs its arguments, one run a
+# line, to $FAKE_LOG; nothing here is encrypted or real.
+printf '%s\n' "$*" >>"$FAKE_LOG"
+[ -n "$FAKE_SLEEP" ] && sleep "$FAKE_SLEEP"
+command=$1
+shift
+case $command in
+config)
+	echo "$FAKE_STORE"
+	;;
+show)
+	password=no
+	for argument in "$@"; do [ "$argument" = "--password" ] && password=yes; done
+	while [ "$1" != "--" ]; do shift; done
+	file="$FAKE_STORE/$2.gpg"
+	if [ ! -f "$file" ]; then
+		echo "entry is not in the password store" >&2
+		exit 11
+	fi
+	if [ $password = yes ]; then head -n 1 "$file" | tr -d '\n'; else cat "$file"; fi
+	;;
+insert)
+	if [ -n "$FAKE_FAIL" ]; then
+		echo "$FAKE_FAIL" >&2
+		exit 1
+	fi
+	while [ "$1" != "--" ]; do shift; done
+	mkdir -p "$(dirname "$FAKE_STORE/$2.gpg")"
+	cat >"$FAKE_STORE/$2.gpg"
+	;;
+esac

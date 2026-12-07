@@ -1,0 +1,66 @@
+import Foundation
+
+/// The XPC interface of `pasaporte-agent`. The AutoFill extension is
+/// sandboxed and cannot run gopass, read the store or reach `gpg-agent`; the
+/// agent, a login item outside the sandbox, does that for it. Messages are
+/// JSON (`AgentRequest` in, `AgentResponse` out) so that the interface stays
+/// one method and the whole exchange is tested without XPC.
+@objc public protocol AgentXPC {
+    func perform(_ request: Data, reply: @escaping @Sendable (Data) -> Void)
+}
+
+public enum AgentRequest: Codable, Sendable {
+    case identities
+    case candidates([CredentialMatcher.Target])
+    case passkeys(rpId: String)
+    case password(record: String)
+    case assert(AssertionRequest)
+    case register(RegistrationRequest)
+}
+
+public enum AgentResponse: Codable, Sendable {
+    case identities(Identities)
+    case candidates([PasswordIdentity])
+    case passkeys([PasskeyIdentity])
+    case password(String)
+    case assertion(AssertionResult)
+    case registration(RegistrationResult)
+    /// The request failed; [excluded] marks a passkey the site already has.
+    case failure(message: String, excluded: Bool)
+}
+
+/// The agent's side of an exchange: one request, one answer, never a throw.
+public enum Agent {
+    /// The Mach service name: the app group, so the sandboxed extension may look it up.
+    public static func serviceName(appGroup: String) -> String { appGroup + ".agent" }
+
+    public static func handle(_ request: Data, vault: () throws(VaultError) -> Vault) -> Data {
+        let response: AgentResponse
+        do {
+            let decoded = try JSONDecoder().decode(AgentRequest.self, from: request)
+            response = try perform(decoded, vault: try vault())
+        } catch let error as VaultError {
+            response = .failure(message: error.description, excluded: error == .excluded)
+        } catch {
+            response = .failure(message: "invalid request: \(error)", excluded: false)
+        }
+        // Every case encodes: they are plain strings, numbers and data.
+        return (try? JSONEncoder().encode(response)) ?? Data()
+    }
+
+    static func perform(_ request: AgentRequest, vault: Vault) throws(VaultError) -> AgentResponse {
+        switch request {
+        case .identities: .identities(vault.identities())
+        case .candidates(let targets): .candidates(vault.candidates(for: targets))
+        case .passkeys(let rpId): .passkeys(try vault.passkeys(for: rpId))
+        case .password(let record): .password(try vault.password(for: record))
+        case .assert(let assertion): .assertion(try vault.assert(assertion))
+        case .register(let registration): .registration(try vault.register(registration))
+        }
+    }
+
+    /// Reads the agent's answer on the extension's side.
+    public static func decode(_ response: Data) throws -> AgentResponse {
+        try JSONDecoder().decode(AgentResponse.self, from: response)
+    }
+}

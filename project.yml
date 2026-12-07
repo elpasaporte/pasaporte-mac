@@ -1,0 +1,78 @@
+# The Xcode project for the app, its AutoFill extension and the login agent.
+# `xcodegen` writes Pasaporte.xcodeproj from this file; the project is not kept
+# in git. Set PASAPORTE_TEAM_ID to your Apple team ID before running xcodegen:
+# the app group, the agent's Mach service and its code-signing check use it.
+name: Pasaporte
+options:
+  bundleIdPrefix: io.github.elpasaporte
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    DEVELOPMENT_TEAM: "${PASAPORTE_TEAM_ID}"
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_HARDENED_RUNTIME: YES
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+packages:
+  Pasaporte:
+    path: .
+targets:
+  Pasaporte:
+    type: application
+    platform: macOS
+    sources: [App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.elpasaporte.pasaporte
+        INFOPLIST_FILE: App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: App/Pasaporte.entitlements
+    dependencies:
+      - package: Pasaporte
+        product: PasaporteCore
+      - target: PasaporteAutoFill
+        embed: true
+      - target: PasaporteAgent
+        embed: true
+        copy:
+          destination: executables
+    postBuildScripts:
+      - name: Install the login agent's launchd plist
+        script: |
+          set -eu
+          folder="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Library/LaunchAgents"
+          mkdir -p "$folder"
+          sed "s/@TEAM@/${DEVELOPMENT_TEAM}/g" "${SRCROOT}/Agent/agent.plist.in" \
+            >"$folder/io.github.elpasaporte.pasaporte.agent.plist"
+        inputFiles:
+          - $(SRCROOT)/Agent/agent.plist.in
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/LaunchAgents/io.github.elpasaporte.pasaporte.agent.plist
+  PasaporteAutoFill:
+    type: app-extension
+    platform: macOS
+    sources: [Extension]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.elpasaporte.pasaporte.autofill
+        INFOPLIST_FILE: Extension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Extension/PasaporteAutoFill.entitlements
+    dependencies:
+      - package: Pasaporte
+        product: PasaporteCore
+  PasaporteAgent:
+    type: tool
+    platform: macOS
+    sources: [Sources/PasaporteAgent]
+    settings:
+      base:
+        PRODUCT_NAME: pasaporte-agent
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.elpasaporte.pasaporte.agent
+        SKIP_INSTALL: YES
+    dependencies:
+      - package: Pasaporte
+        product: PasaporteCore

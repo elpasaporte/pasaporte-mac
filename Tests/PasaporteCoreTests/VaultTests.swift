@@ -1,0 +1,200 @@
+import CryptoKit
+import Foundation
+import Testing
+
+@testable import PasaporteCore
+
+/// A throwaway store run by `fake-gopass`, a shell stand-in for gopass over
+/// plain text files: no key, no GPG, nothing real.
+struct FakeStore {
+    let root: URL
+    let log: URL
+    let vault: Vault
+
+    init(extra: [String: String] = [:], timeout: TimeInterval = 30) throws {
+        let folder = try temporaryDirectory()
+        root = folder.appending(path: "store")
+        log = folder.appending(path: "log")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let script = folder.appending(path: "gopass")
+        let source = Bundle.module.url(forResource: "fake-gopass", withExtension: nil, subdirectory: "Resources")!
+        try FileManager.default.copyItem(at: source, to: script)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        let environment = ["FAKE_STORE": root.path, "FAKE_LOG": log.path].merging(extra) { _, new in new }
+        vault = Vault(
+            store: PasswordStore(root: root),
+            gopass: Gopass(executable: script, extraEnvironment: environment, timeout: timeout))
+    }
+
+    func put(_ name: String, _ text: String) throws {
+        let url = root.appending(path: name + ".gpg")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try text.write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    func text(_ name: String) throws -> String {
+        try String(contentsOf: root.appending(path: name + ".gpg"), encoding: .utf8)
+    }
+
+    func runs() throws -> [String] {
+        try String(contentsOf: log, encoding: .utf8).split(separator: "\n").map(String.init)
+    }
+}
+
+struct GopassTests {
+    @Test func readsAPasswordAndAWholeEntryExactly() throws {
+        let fake = try FakeStore()
+        try fake.put("web/example.com/-alice", "hunter2\nlogin: alice\n")
+        #expect(try fake.vault.gopass.password("web/example.com/-alice") == "hunter2")
+        #expect(try fake.vault.gopass.entry("web/example.com/-alice") == "hunter2\nlogin: alice\n")
+        #expect(try fake.vault.gopass.entry("missing") == nil)
+        #expect(throws: Gopass.Failure.notFound("missing")) { try fake.vault.gopass.password("missing") }
+        // A name is always after `--`, so one that starts with a dash is not an option.
+        #expect(try fake.runs().first == "show --password --nofuzzysearch -- web/example.com/-alice")
+    }
+
+    @Test func writesThroughStdinWithTheCommitMessage() throws {
+        let fake = try FakeStore()
+        try fake.vault.gopass.write("a/b", text: "pw\nline\n", message: "Save secret: a/b")
+        #expect(try fake.text("a/b") == "pw\nline\n")
+        #expect(try fake.runs() == ["insert --force --commit-message Save secret: a/b -- a/b"])
+    }
+
+    @Test func aFailureCarriesGopassMessage() throws {
+        let fake = try FakeStore(extra: ["FAKE_FAIL": "no recipients"])
+        #expect(throws: Gopass.Failure.failed(status: 1, message: "no recipients")) {
+            try fake.vault.gopass.write("a", text: "x", message: "m")
+        }
+    }
+
+    @Test func aRunPastItsTimeIsEnded() throws {
+        let fake = try FakeStore(extra: ["FAKE_SLEEP": "10"], timeout: 0.3)
+        let start = Date()
+        #expect(throws: Gopass.Failure.timedOut) { try fake.vault.gopass.entry("a") }
+        #expect(Date().timeIntervalSince(start) < 5)
+    }
+
+    @Test func theStoreFolderComesFromGopassConfig() throws {
+        let fake = try FakeStore()
+        #expect(try fake.vault.gopass.storePath() == fake.root.path)
+    }
+
+    @Test func theConfiguredBinaryIsUsedAndAMissingOneSaidPlainly() throws {
+        let fake = try FakeStore()
+        let path = fake.vault.gopass.executable.path
+        #expect(try Gopass.locate(configured: path).executable.path == path)
+        #expect(throws: Gopass.Failure.notInstalled) { try Gopass.locate(configured: "/nonexistent/gopass") }
+    }
+}
+
+struct VaultTests {
+    private let hash = Data(SHA256.hash(data: Data("client data".utf8)))
+
+    private func registration(_ user: String = "alice", excluded: [Data] = []) -> RegistrationRequest {
+        RegistrationRequest(
+            rpId: "example.com", userName: user, userDisplayName: "", userHandle: Data("handle-\(user)".utf8),
+            supportedAlgorithms: [-7], excluded: excluded, verified: true, verificationRequired: true)
+    }
+
+    @Test func aRegisteredPasskeySignsInAndIsListed() throws {
+        let fake = try FakeStore()
+        let registered = try fake.vault.register(registration())
+        #expect(registered.record == "passkeys/example.com/alice")
+        #expect(try fake.text(registered.record).hasPrefix("\npasskey: {\"v\":1,"))
+        #expect(try fake.runs().last?.contains("--commit-message Save secret: passkeys/example.com/alice") == true)
+
+        let assertion = try fake.vault.assert(
+            AssertionRequest(
+                rpId: "example.com", clientDataHash: hash, allowed: [], verified: true, verificationRequired: false))
+        #expect(assertion.credentialID == registered.credentialID)
+        #expect(assertion.userHandle == Data("handle-alice".utf8))
+        let passkey = try #require(PasskeyLines.read(try fake.text(registered.record)).lines.first?.passkey)
+        #expect(verifies(passkey, assertion.authenticatorData + hash, assertion.signature))
+
+        let identities = fake.vault.identities()
+        #expect(identities.passkeys.map(\.credentialID) == [registered.credentialID])
+        #expect(identities.passwords.isEmpty)
+        #expect(try fake.vault.passkeys(for: "example.com").map(\.userName) == ["alice"])
+    }
+
+    @Test func aSecondPasskeyIsAppendedAndAnExcludedOneRefused() throws {
+        let fake = try FakeStore()
+        try fake.put("passkeys/example.com/alice", "old password\nurl: example.com\n")
+        let first = try fake.vault.register(registration())
+        #expect(try fake.text(first.record).hasPrefix("old password\nurl: example.com\npasskey: "))
+        #expect(throws: VaultError.excluded) { try fake.vault.register(registration(excluded: [first.credentialID])) }
+        _ = try fake.vault.register(registration())
+        #expect(PasskeyLines.read(try fake.text(first.record)).lines.count == 2)
+    }
+
+    @Test func aCountingPasskeyIsAdvancedAndStoredBeforeItSigns() throws {
+        let fake = try FakeStore()
+        let passkey = try Passkey.create(
+            rpId: "example.com", userHandle: Data("h".utf8), userName: "bob", userDisplayName: "", algorithm: .edDSA)
+        let counting = passkey.encode().replacingOccurrences(of: "\"signCount\":0", with: "\"signCount\":41")
+        try fake.put("passkeys/example.com/bob", "pw\npasskey: \(counting)\nnote: kept\n")
+        let assertion = try fake.vault.assert(
+            AssertionRequest(
+                rpId: "example.com", clientDataHash: hash, allowed: [passkey.id], verified: false,
+                verificationRequired: false))
+        #expect(assertion.authenticatorData.suffix(4) == Data([0, 0, 0, 42]))
+        let stored = try fake.text("passkeys/example.com/bob")
+        #expect(stored == "pw\npasskey: \(counting.replacingOccurrences(of: ":41", with: ":42"))\nnote: kept\n")
+    }
+
+    @Test func noPasskeyForASiteIsSaid() throws {
+        let fake = try FakeStore()
+        #expect(throws: VaultError.noPasskey("example.com")) {
+            try fake.vault.assert(
+                AssertionRequest(
+                    rpId: "example.com", clientDataHash: hash, allowed: [], verified: true, verificationRequired: false)
+            )
+        }
+    }
+
+    @Test func passwordsAreListedByNameAndFilledFromGopass() throws {
+        let fake = try FakeStore()
+        try fake.put("web/github.com/alice", "s3cret\n")
+        try fake.put("web/github.com/bob/password", "other\n")
+        try fake.put("notes/todo", "not a login\n")
+        #expect(
+            fake.vault.identities().passwords == [
+                PasswordIdentity(service: "github.com", user: "alice", record: "web/github.com/alice"),
+                PasswordIdentity(service: "github.com", user: "bob", record: "web/github.com/bob/password"),
+            ])
+        #expect(fake.vault.candidates(for: [.web("https://gist.github.com/x"), .web("github.com")]).count == 2)
+        #expect(try fake.vault.password(for: "web/github.com/alice") == "s3cret")
+    }
+
+    @Test func theAgentAnswersEveryRequestAndNeverThrows() throws {
+        let fake = try FakeStore()
+        try fake.put("web/github.com/alice", "s3cret\n")
+        func ask(_ request: AgentRequest) throws -> AgentResponse {
+            try Agent.decode(Agent.handle(try JSONEncoder().encode(request)) { () throws(VaultError) in fake.vault })
+        }
+        guard case .password(let password) = try ask(.password(record: "web/github.com/alice")) else {
+            Issue.record("expected a password")
+            return
+        }
+        #expect(password == "s3cret")
+        guard case .registration(let registered) = try ask(.register(registration())) else {
+            Issue.record("expected a registration")
+            return
+        }
+        guard case .failure(_, let excluded) = try ask(.register(registration(excluded: [registered.credentialID])))
+        else {
+            Issue.record("expected a failure")
+            return
+        }
+        #expect(excluded)
+        guard
+            case .failure(let message, false) = try Agent.decode(
+                Agent.handle(Data("{}".utf8)) { () throws(VaultError) in fake.vault })
+        else {
+            Issue.record("expected a failure")
+            return
+        }
+        #expect(message.hasPrefix("invalid request"))
+        #expect(Agent.serviceName(appGroup: "TEAM.group") == "TEAM.group.agent")
+    }
+}

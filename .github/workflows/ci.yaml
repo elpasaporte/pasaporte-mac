@@ -1,0 +1,21 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  ci:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: extractions/setup-just@v4
+      - name: Tools
+        run: brew install swift-format xcodegen
+      - name: Lint, build, test and type-check the app and the extension
+        run: just ci
+      # The full app, its AutoFill extension and the agent, unsigned: a
+      # runner has no team to sign for.
+      - name: Build the Xcode project
+        run: just app CODE_SIGNING_ALLOWED=NO
