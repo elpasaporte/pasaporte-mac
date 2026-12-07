@@ -44,18 +44,23 @@ public enum CredentialMatcher {
     public static func find(
         _ items: [PasswordStore.Item], target: Target, limit: Int = defaultLimit
     ) -> [Match] {
+        // Typed steps: one long chain is too slow for the compiler to type-check.
+        // A passkey entry has no password to fill; the passkey flow offers it.
+        let logins: [PasswordStore.Item] = items.filter { !PasskeyNames.isPasskeyName($0.name) }
+        let matches: [Match] = logins.compactMap { item -> Match? in
+            guard let points = score(item, target) else { return nil }
+            return Match(item: item, username: username(of: item), score: points)
+        }
+        let ranked: [Match] = matches.sorted(by: ranksBefore)
+        // An alias and its target are the same login; show it once.
         var seen = Set<String>()
-        return
-            items
-            // A passkey entry has no password to fill; the passkey flow offers it.
-            .filter { !PasskeyNames.isPasskeyName($0.name) }
-            .compactMap { item in score(item, target).map { Match(item: item, username: username(of: item), score: $0) }
-            }
-            .sorted { $0.score != $1.score ? $0.score > $1.score : $0.item.name < $1.item.name }
-            // An alias and its target are the same login; show it once.
-            .filter { seen.insert($0.item.aliasOf ?? $0.item.name).inserted }
-            .prefix(limit)
-            .map { $0 }
+        let unique: [Match] = ranked.filter { seen.insert($0.item.aliasOf ?? $0.item.name).inserted }
+        return Array(unique.prefix(limit))
+    }
+
+    private static func ranksBefore(_ lhs: Match, _ rhs: Match) -> Bool {
+        if lhs.score != rhs.score { return lhs.score > rhs.score }
+        return lhs.item.name < rhs.item.name
     }
 
     /// `site/alice.gpg` -> `alice`; `site/alice/password.gpg` (one folder per account) -> `alice`.
