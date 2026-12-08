@@ -20,6 +20,8 @@ public struct Gopass: Sendable {
         case notFound(String)
         case failed(status: Int32, message: String)
         case timedOut
+        /// The request's deadline passed first, so gopass was not run.
+        case late
 
         public var description: String {
             switch self {
@@ -27,6 +29,7 @@ public struct Gopass: Sendable {
             case .notFound(let name): "\(name) is not in the password store"
             case .failed(let status, let message): "gopass failed (\(status)): \(message)"
             case .timedOut: "gopass did not answer in time"
+            case .late: "the request ran out of time before gopass could run"
             }
         }
     }
@@ -38,11 +41,23 @@ public struct Gopass: Sendable {
     public static let defaultTimeout: TimeInterval = 120
 
     public let timeout: TimeInterval
+    /// When the caller stops waiting: no run starts after it, and a run in
+    /// progress is ended at it even before its `timeout`.
+    public let deadline: Date
 
-    public init(executable: URL, extraEnvironment: [String: String] = [:], timeout: TimeInterval = defaultTimeout) {
+    public init(
+        executable: URL, extraEnvironment: [String: String] = [:], timeout: TimeInterval = defaultTimeout,
+        deadline: Date = .distantFuture
+    ) {
         self.executable = executable
         self.extraEnvironment = extraEnvironment
         self.timeout = timeout
+        self.deadline = deadline
+    }
+
+    /// This gopass, with every run ended by [deadline].
+    public func until(_ deadline: Date) -> Gopass {
+        Gopass(executable: executable, extraEnvironment: extraEnvironment, timeout: timeout, deadline: deadline)
     }
 
     /// The gopass at [configured], else the first one in Homebrew's folders or
@@ -109,10 +124,13 @@ public struct Gopass: Sendable {
     }
 
     /// Runs gopass to the end: both pipes are read as they fill and to EOF,
-    /// stdin is written without SIGPIPE, and a run past [timeout] is ended.
+    /// stdin is written without SIGPIPE, and a run past [timeout] or
+    /// [deadline] is ended; none starts once the deadline has passed.
     /// gopass leads a process group of its own, so the end reaches the `gpg`
     /// it started too: SIGTERM to the group, then SIGKILL.
     func run(_ arguments: [String], input: Data?) throws(Failure) -> Output {
+        let limit = min(timeout, deadline.timeIntervalSinceNow)
+        guard limit > 0 else { throw .late }
         let stdout = Pipe()
         let stderr = Pipe()
         let stdin = input.map { _ in Pipe() }
@@ -145,7 +163,7 @@ public struct Gopass: Sendable {
             kill(-pid, SIGTERM)
             DispatchQueue.global().asyncAfter(deadline: .now() + 2) { kill(-pid, SIGKILL) }
         }
-        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: watchdog)
+        DispatchQueue.global().asyncAfter(deadline: .now() + limit, execute: watchdog)
 
         var status: Int32 = 0
         while waitpid(pid, &status, 0) == -1 && errno == EINTR {}

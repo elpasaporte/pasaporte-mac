@@ -4,7 +4,8 @@ import Foundation
 /// sandboxed and cannot run gopass, read the store or reach `gpg-agent`; the
 /// agent, a login item outside the sandbox, does that for it. Messages are
 /// JSON (`AgentRequest` in, `AgentResponse` out) so that the interface stays
-/// one method and the whole exchange is tested without XPC.
+/// one method and the whole exchange is tested without XPC. The request
+/// goes inside an `AgentCall` with its deadline.
 @objc public protocol AgentXPC {
     func perform(_ request: Data, reply: @escaping @Sendable (Data) -> Void)
 }
@@ -16,6 +17,19 @@ public enum AgentRequest: Codable, Sendable {
     case password(record: String)
     case assert(AssertionRequest)
     case register(RegistrationRequest)
+}
+
+/// A request and the moment the extension stops waiting for its answer.
+/// The agent keeps to it: it answers before the extension gives up, and
+/// starts no write in the deadline's last `Vault.writeTime`.
+public struct AgentCall: Codable, Sendable {
+    public let request: AgentRequest
+    public let deadline: Date
+
+    public init(_ request: AgentRequest, deadline: Date) {
+        self.request = request
+        self.deadline = deadline
+    }
 }
 
 public enum AgentResponse: Codable, Sendable {
@@ -34,11 +48,14 @@ public enum Agent {
     /// The Mach service name: the app group, so the sandboxed extension may look it up.
     public static func serviceName(appGroup: String) -> String { appGroup + ".agent" }
 
-    public static func handle(_ request: Data, vault: () throws(VaultError) -> Vault) -> Data {
+    /// Answers an encoded `AgentCall`. [vault] opens the store for the
+    /// call's deadline; a call that waited past it is refused unread.
+    public static func handle(_ call: Data, vault: (Date) throws(VaultError) -> Vault) -> Data {
         let response: AgentResponse
         do {
-            let decoded = try JSONDecoder().decode(AgentRequest.self, from: request)
-            response = try perform(decoded, vault: try vault())
+            let decoded = try JSONDecoder().decode(AgentCall.self, from: call)
+            guard decoded.deadline > Date() else { throw VaultError.gopass(.late) }
+            response = try perform(decoded.request, vault: try vault(decoded.deadline).until(decoded.deadline))
         } catch let error as VaultError {
             response = .failure(message: error.description, excluded: error == .excluded)
         } catch {
@@ -59,14 +76,24 @@ public enum Agent {
         }
     }
 
+    /// The extension's side of a call: [request] with its deadline, `requestTime` from now.
+    public static func encode(_ request: AgentRequest, now: Date = Date()) throws -> Data {
+        try JSONEncoder().encode(AgentCall(request, deadline: now.addingTimeInterval(requestTime)))
+    }
+
     /// Reads the agent's answer on the extension's side.
     public static func decode(_ response: Data) throws -> AgentResponse {
         try JSONDecoder().decode(AgentResponse.self, from: response)
     }
 
-    /// How long the extension waits for an answer: a counting passkey's
-    /// assertion runs gopass twice, and each run ends itself by its timeout.
-    public static let replyTimeout: TimeInterval = 2 * Gopass.defaultTimeout + 10
+    /// How long the agent may take over a request, the wait in its queue
+    /// included: room for two gopass runs that each wait on pinentry. Every
+    /// run ends by the deadline, and no write starts in its last `Vault.writeTime`.
+    public static let requestTime: TimeInterval = 2 * Gopass.defaultTimeout
+
+    /// How long the extension waits for an answer: the deadline, plus the
+    /// time a run takes to end after it (SIGKILL and the drain) and the XPC hop.
+    public static let replyTimeout: TimeInterval = requestTime + 10
 
     /// The agent did not answer within `replyTimeout`.
     public struct TimedOut: LocalizedError {

@@ -120,11 +120,16 @@ public struct Vault: Sendable {
         self.gopass = gopass
     }
 
+    /// A write starts only while this long is left before the deadline: a
+    /// write ended part way may have committed an entry that the caller never
+    /// heard of, such as a passkey the site did not get.
+    public static let writeTime: TimeInterval = 30
+
     /// The vault the settings describe: their gopass, and their store folder
-    /// or else the one gopass's own config names.
-    public static func open(_ settings: Settings) throws(VaultError) -> Vault {
+    /// or else the one gopass's own config names. No gopass run ends past [deadline].
+    public static func open(_ settings: Settings, until deadline: Date = .distantFuture) throws(VaultError) -> Vault {
         do {
-            let gopass = try Gopass.locate(configured: settings.gopass)
+            let gopass = try Gopass.locate(configured: settings.gopass).until(deadline)
             let path: String
             if let store = settings.store {
                 path = Settings.expandingTilde(store)
@@ -135,6 +140,11 @@ public struct Vault: Sendable {
         } catch {
             throw .gopass(error)
         }
+    }
+
+    /// This vault, with every gopass run ended by [deadline].
+    public func until(_ deadline: Date) -> Vault {
+        Vault(store: store, gopass: gopass.until(deadline))
     }
 
     /// Every identity for the system's list. Passwords come from names
@@ -288,6 +298,7 @@ public struct Vault: Sendable {
     /// gopass's passkey store commits with no message of its own; this is the
     /// wording pasaporte-android uses for the same change.
     private func write(_ name: String, _ text: String) throws(VaultError) {
+        guard gopass.deadline.timeIntervalSinceNow >= Self.writeTime else { throw .gopass(.late) }
         do {
             try gopass.write(name, text: text, message: "Save secret: \(name)")
         } catch {

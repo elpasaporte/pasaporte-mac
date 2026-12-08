@@ -218,7 +218,7 @@ struct VaultTests {
         let fake = try FakeStore()
         try fake.put("web/github.com/alice", "s3cret\n")
         func ask(_ request: AgentRequest) throws -> AgentResponse {
-            try Agent.decode(Agent.handle(try JSONEncoder().encode(request)) { () throws(VaultError) in fake.vault })
+            try Agent.decode(Agent.handle(try Agent.encode(request)) { _ throws(VaultError) in fake.vault })
         }
         guard case .password(let password) = try ask(.password(record: "web/github.com/alice")) else {
             Issue.record("expected a password")
@@ -237,13 +237,46 @@ struct VaultTests {
         #expect(excluded)
         guard
             case .failure(let message, false) = try Agent.decode(
-                Agent.handle(Data("{}".utf8)) { () throws(VaultError) in fake.vault })
+                Agent.handle(Data("{}".utf8)) { _ throws(VaultError) in fake.vault })
         else {
             Issue.record("expected a failure")
             return
         }
         #expect(message.hasPrefix("invalid request"))
         #expect(Agent.serviceName(appGroup: "TEAM.group") == "TEAM.group.agent")
+    }
+
+    @Test func aCallPastItsDeadlineRunsNoGopass() throws {
+        let fake = try FakeStore()
+        let late = try Agent.encode(.register(registration()), now: Date().addingTimeInterval(-Agent.requestTime - 1))
+        guard
+            case .failure(let message, false) = try Agent.decode(
+                Agent.handle(late) { _ throws(VaultError) in fake.vault })
+        else {
+            Issue.record("expected a failure")
+            return
+        }
+        #expect(message == Gopass.Failure.late.description)
+        #expect(!FileManager.default.fileExists(atPath: fake.log.path))
+    }
+
+    @Test func noWriteStartsTooCloseToTheDeadline() throws {
+        let fake = try FakeStore()
+        let vault = fake.vault.until(Date().addingTimeInterval(Vault.writeTime / 2))
+        #expect(throws: VaultError.gopass(.late)) { try vault.register(registration()) }
+        // The entry was read, but nothing was inserted.
+        #expect(try fake.runs().allSatisfy { $0.hasPrefix("show ") })
+        #expect(!FileManager.default.fileExists(atPath: fake.root.appending(path: "passkeys").path))
+    }
+
+    @Test func aRunEndsAtTheDeadlineBeforeItsTimeout() throws {
+        let fake = try FakeStore(extra: ["FAKE_SLEEP": "10"])
+        let start = Date()
+        #expect(throws: Gopass.Failure.timedOut) {
+            try fake.vault.gopass.until(start.addingTimeInterval(0.3)).entry("a")
+        }
+        #expect(Date().timeIntervalSince(start) < 5)
+        #expect(throws: Gopass.Failure.late) { try fake.vault.gopass.until(start).entry("a") }
     }
 }
 

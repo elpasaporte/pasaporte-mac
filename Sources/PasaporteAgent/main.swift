@@ -14,16 +14,17 @@ guard arguments.count == 3, !arguments[1].isEmpty, !arguments[2].isEmpty else {
 }
 
 /// Serves one connection; requests from every connection run one at a time,
-/// so two writes to one entry never race.
+/// so two writes to one entry never race. A request that waited past its
+/// deadline in the queue is refused without running gopass.
 final class Service: NSObject, AgentXPC {
     private static let queue = DispatchQueue(label: "pasaporte.agent", qos: .userInitiated)
 
     func perform(_ request: Data, reply: @escaping @Sendable (Data) -> Void) {
         Self.queue.async {
             reply(
-                Agent.handle(request) { () throws(VaultError) in
+                Agent.handle(request) { deadline throws(VaultError) in
                     let settings = (try? Settings.load(from: Settings.defaultURL())) ?? Settings()
-                    return try Vault.open(settings)
+                    return try Vault.open(settings, until: deadline)
                 })
         }
     }

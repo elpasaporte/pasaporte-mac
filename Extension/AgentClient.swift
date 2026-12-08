@@ -17,12 +17,13 @@ enum AgentClient {
     static func send(_ request: AgentRequest) async throws -> AgentResponse {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "PasaporteAppGroup") as? String, !group.isEmpty
         else { throw Failure(message: "the build set no app group") }
-        let body = try JSONEncoder().encode(request)
+        let body = try Agent.encode(request)
         let connection = NSXPCConnection(machServiceName: Agent.serviceName(appGroup: group))
         connection.remoteObjectInterface = NSXPCInterface(with: AgentXPC.self)
         connection.resume()
         defer { connection.invalidate() }
-        // A request that outlives the wait is dropped with the connection.
+        // The agent stops at the call's deadline, before this wait ends, so
+        // its answer, a failure included, comes back while it is awaited.
         let data: Data = try await Agent.waitForReply(timeout: Agent.replyTimeout) { done in
             let proxy = connection.remoteObjectProxyWithErrorHandler { error in
                 done(.failure(Failure(message: "the Pasaporte agent is not running: \(error.localizedDescription)")))
