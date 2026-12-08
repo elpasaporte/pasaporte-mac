@@ -13,6 +13,8 @@ jobs:
       - uses: extractions/setup-just@v4
       - name: Tools
         run: brew install swift-format xcodegen
+      - name: The passkey vectors are formato's
+        run: just check-vectors
       - name: Lint, build, test and type-check the app and the extension
         run: just ci
       # The full app, its AutoFill extension and the agent, unsigned: a

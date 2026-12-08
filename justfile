@@ -26,6 +26,19 @@ build:
 test:
     swift test
 
+# Copy formato's passkey vectors from a local checkout, or download them at a formato commit.
+vectors from:
+    ./tools/vectors.sh {{ quote(from) }}
+
+# Check that the pinned vectors are formato's file at VECTORS_REF, byte for byte (needs the network).
+check-vectors:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dir=Tests/PasaporteCoreTests/Resources
+    ref=$(cat "$dir/VECTORS_REF")
+    curl -fsSL "https://raw.githubusercontent.com/elpasaporte/formato/$ref/vectors/gopass-1.17.6.json" \
+        | cmp - "$dir/gopass-1.17.6.json"
+
 # Type-check App/ and Extension/ against the macOS SDK and the built core, without Xcode.
 typecheck: build
     #!/usr/bin/env bash

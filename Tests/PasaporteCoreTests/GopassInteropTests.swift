@@ -5,10 +5,11 @@ import Testing
 
 @testable import PasaporteCore
 
-/// Against `gopass-1.17.6.json` (copied from pasaporte-android): passkeys made
-/// by gopass's own `pkg/passkey` v1.17.6 (test keys, made for that file), with
-/// the authenticator data, attestation object and signatures gopass computed
-/// for them. Reading those lines here must give the same bytes.
+/// Against `gopass-1.17.6.json`, formato's vectors pinned at the commit in
+/// `VECTORS_REF` (`just vectors` updates both): passkeys made by gopass's own
+/// `pkg/passkey` v1.17.6 (test keys, made for that file), with the entries,
+/// authenticator data, attestation objects and signatures gopass computed for
+/// them. Reading those lines here must give the same bytes.
 struct GopassInteropTests {
     static let fixtures: [String: [String: String]] = {
         let url = Bundle.module.url(forResource: "gopass-1.17.6", withExtension: "json", subdirectory: "Resources")!
@@ -28,6 +29,35 @@ struct GopassInteropTests {
         // The key gopass wrote, as this side writes it: a new line reads like one of gopass's.
         let stored = try #require(line.firstMatch(of: /"key":"([^"]+)"/)).1
         #expect(Base64URL.encode(passkey.key.pkcs8()) == String(stored))
+        #expect(hex(passkey.key.pkcs8()) == fixture["privateKey"])
+    }
+
+    @Test(arguments: ["ES256", "EdDSA", "RS256"])
+    func readsAndWritesTheWholeEntryGopassStores(algorithm: String) throws {
+        let fixture = try #require(Self.fixtures[algorithm])
+        let secret = try #require(fixture["secret"])
+        let read = PasskeyLines.read(secret)
+        #expect(read.errors.isEmpty)
+        let passkey = try #require(read.lines.first?.passkey)
+        #expect(read.lines.count == 1)
+        #expect(passkey.encode() == fixture["line"])
+        // A new entry written here is the one gopass wrote.
+        #expect(try PasskeyLines.append("", passkey) == secret)
+    }
+
+    @Test(arguments: ["ES256", "EdDSA", "RS256"])
+    func storesARegistrationWhereAndAsGopassDoes(algorithm: String) throws {
+        let fixture = try #require(Self.fixtures[algorithm])
+        let passkey = try Passkey.decode(try #require(fixture["registrationLine"]))
+        #expect(passkey.encode() == fixture["registrationLine"])
+        #expect(
+            PasskeyNames.secretName(rpId: passkey.rpId, account: passkey.accountName) == fixture["registrationEntry"])
+        #expect(try PasskeyLines.append("", passkey) == fixture["registrationSecret"])
+        // The attestation object gopass answered the site with is the one made here.
+        let response = try #require(fixture["registrationResponse"])
+        let attestation = try #require(response.firstMatch(of: /"attestationObject":"([^"]+)"/)).1
+        let authData = WebAuthn.attestedAuthData(passkey, verified: true)
+        #expect(try Base64URL.decode(String(attestation)) == WebAuthn.attestationObject(authData))
     }
 
     @Test(arguments: ["ES256", "EdDSA", "RS256"])
