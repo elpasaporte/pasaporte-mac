@@ -79,8 +79,9 @@ public struct RegistrationRequest: Codable, Sendable {
 public struct RegistrationResult: Codable, Sendable {
     public let credentialID: Data
     public let attestationObject: Data
-    /// The entry the passkey was written to.
-    public let record: String
+    /// The new passkey for the system's identity list; its record is the
+    /// entry the passkey was written to.
+    public let identity: PasskeyIdentity
 }
 
 public enum VaultError: Error, Equatable, CustomStringConvertible {
@@ -245,7 +246,8 @@ public struct Vault: Sendable {
         }
         try write(name, updated)
         return RegistrationResult(
-            credentialID: registration.passkey.id, attestationObject: registration.attestationObject, record: name)
+            credentialID: registration.passkey.id, attestationObject: registration.attestationObject,
+            identity: identity(registration.passkey, record: name))
     }
 
     private func identity(_ passkey: Passkey, record: String) -> PasskeyIdentity {

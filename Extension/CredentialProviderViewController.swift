@@ -147,6 +147,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
             guard case .registration(let result) = try await AgentClient.send(.register(registration)) else {
                 return cancel(.failed)
             }
+            await offer(result.identity)
             extensionContext.completeRegistrationRequest(
                 using: ASPasskeyRegistrationCredential(
                     relyingParty: rpId, clientDataHash: request.clientDataHash, credentialID: result.credentialID,
@@ -157,6 +158,20 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         } catch {
             model.fail(error)
         }
+    }
+
+    /// Adds a new passkey to the system's identity list, so that it is offered
+    /// before the next refresh in the app. A failure only delays that: the
+    /// passkey is stored, and the app's refresh lists it.
+    private func offer(_ passkey: PasskeyIdentity) async {
+        let store = ASCredentialIdentityStore.shared
+        let state = await store.state()
+        // Without incremental updates the store takes only a whole list, which the app makes.
+        guard state.isEnabled, state.supportsIncrementalUpdates else { return }
+        let identity = ASPasskeyCredentialIdentity(
+            relyingPartyIdentifier: passkey.rpId, userName: passkey.userName, credentialID: passkey.credentialID,
+            userHandle: passkey.userHandle, recordIdentifier: passkey.record)
+        try? await store.saveCredentialIdentities([identity])
     }
 
     private func cancel(_ code: ASExtensionError.Code) {

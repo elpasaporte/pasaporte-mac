@@ -99,8 +99,8 @@ struct VaultTests {
     @Test func aRegisteredPasskeySignsInAndIsListed() throws {
         let fake = try FakeStore()
         let registered = try fake.vault.register(registration())
-        #expect(registered.record == "passkeys/example.com/alice")
-        #expect(try fake.text(registered.record).hasPrefix("\npasskey: {\"v\":1,"))
+        #expect(registered.identity.record == "passkeys/example.com/alice")
+        #expect(try fake.text(registered.identity.record).hasPrefix("\npasskey: {\"v\":1,"))
         #expect(try fake.runs().last?.contains("--commit-message Save secret: passkeys/example.com/alice") == true)
 
         let assertion = try fake.vault.assert(
@@ -108,11 +108,11 @@ struct VaultTests {
                 rpId: "example.com", clientDataHash: hash, allowed: [], verified: true, verificationRequired: false))
         #expect(assertion.credentialID == registered.credentialID)
         #expect(assertion.userHandle == Data("handle-alice".utf8))
-        let passkey = try #require(PasskeyLines.read(try fake.text(registered.record)).lines.first?.passkey)
+        let passkey = try #require(PasskeyLines.read(try fake.text(registered.identity.record)).lines.first?.passkey)
         #expect(verifies(passkey, assertion.authenticatorData + hash, assertion.signature))
 
         let identities = fake.vault.identities()
-        #expect(identities.passkeys.map(\.credentialID) == [registered.credentialID])
+        #expect(identities.passkeys == [registered.identity])
         #expect(identities.passwords.isEmpty)
         #expect(try fake.vault.passkeys(for: "example.com").map(\.userName) == ["alice"])
     }
@@ -121,10 +121,10 @@ struct VaultTests {
         let fake = try FakeStore()
         try fake.put("passkeys/example.com/alice", "old password\nurl: example.com\n")
         let first = try fake.vault.register(registration())
-        #expect(try fake.text(first.record).hasPrefix("old password\nurl: example.com\npasskey: "))
+        #expect(try fake.text(first.identity.record).hasPrefix("old password\nurl: example.com\npasskey: "))
         #expect(throws: VaultError.excluded) { try fake.vault.register(registration(excluded: [first.credentialID])) }
         _ = try fake.vault.register(registration())
-        #expect(PasskeyLines.read(try fake.text(first.record)).lines.count == 2)
+        #expect(PasskeyLines.read(try fake.text(first.identity.record)).lines.count == 2)
     }
 
     @Test func aCountingPasskeyIsAdvancedAndStoredBeforeItSigns() throws {
