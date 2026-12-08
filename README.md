@@ -31,7 +31,7 @@ store = "~/.local/share/gopass/stores/root"
 gopass = "/opt/homebrew/bin/gopass"
 ```
 
-Both keys are optional. Without `store`, the agent asks `gopass config mounts.path`; without `gopass`, it looks in `/opt/homebrew/bin`, `/usr/local/bin` and `PATH`. A change rewrites only its own line and keeps comments.
+Both keys are optional. Without `store`, the agent asks `gopass config mounts.path`; without `gopass`, it looks in `/opt/homebrew/bin`, `/usr/local/bin` and `PATH`. Only absolute paths count: `gopass` must start with `/` or `~/`, and a relative folder on `PATH` is skipped. A change rewrites only its own line and keeps comments.
 
 ## Build
 

@@ -101,6 +101,20 @@ struct GopassTests {
         #expect(try Gopass.locate(configured: path).executable.path == path)
         #expect(throws: Gopass.Failure.notInstalled) { try Gopass.locate(configured: "/nonexistent/gopass") }
     }
+
+    @Test func onlyAbsolutePathsAreTried() throws {
+        let fake = try FakeStore()
+        let executable = fake.vault.gopass.executable.path
+        // The fake gopass, named relative to the current folder: it exists,
+        // but a relative path depends on where the agent runs, so it is refused.
+        let depth = FileManager.default.currentDirectoryPath.split(separator: "/").count
+        let relative = String(repeating: "../", count: depth) + executable.dropFirst()
+        #expect(FileManager.default.isExecutableFile(atPath: relative))
+        #expect(throws: Gopass.Failure.notInstalled) { try Gopass.locate(configured: relative, environment: [:]) }
+        let folder = String(relative.dropLast("/gopass".count))
+        let found = try? Gopass.locate(configured: nil, environment: ["PATH": folder])
+        #expect(found.map { $0.executable.path.hasPrefix("/") } ?? true)
+    }
 }
 
 struct VaultTests {

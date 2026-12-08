@@ -45,7 +45,9 @@ public struct Gopass: Sendable {
         self.timeout = timeout
     }
 
-    /// The gopass at [configured], else the first one in Homebrew's folders or on `PATH`.
+    /// The gopass at [configured], else the first one in Homebrew's folders or
+    /// on `PATH`. Only absolute paths count: a relative one would be read
+    /// against whatever folder the agent happens to run in.
     public static func locate(
         configured: String?, environment: [String: String] = ProcessInfo.processInfo.environment
     ) throws(Failure) -> Gopass {
@@ -56,7 +58,8 @@ public struct Gopass: Sendable {
             } else {
                 (searchPaths + path).map { $0 + "/gopass" }
             }
-        guard let found = candidates.first(where: FileManager.default.isExecutableFile(atPath:)) else {
+        let absolute = candidates.filter { $0.hasPrefix("/") }
+        guard let found = absolute.first(where: FileManager.default.isExecutableFile(atPath:)) else {
             throw .notInstalled
         }
         return Gopass(executable: URL(fileURLWithPath: found))
