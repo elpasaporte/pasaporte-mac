@@ -71,7 +71,20 @@ struct GopassTests {
         let fake = try FakeStore(extra: ["FAKE_SLEEP": "60"], timeout: 0.3)
         let start = Date()
         #expect(throws: Gopass.Failure.timedOut) { try fake.vault.gopass.entry("a") }
-        // Far below the fake's sleep: starting a process can take seconds on a cold CI runner.
+        // Far below the fake's sleep: the run was ended, not waited out.
+        #expect(Date().timeIntervalSince(start) < 30)
+    }
+
+    @Test func aRunIsEndedWhileGCDsSharedPoolIsBusy() throws {
+        let fake = try FakeStore(extra: ["FAKE_SLEEP": "60"], timeout: 0.3)
+        // More waiting work than GCD's shared pool has threads (five a CPU),
+        // as on a CI runner with three CPUs: ending the run must not need one.
+        let release = DispatchSemaphore(value: 0)
+        let busy = ProcessInfo.processInfo.activeProcessorCount * 5 + 4
+        for _ in 0..<busy { DispatchQueue.global().async { release.wait() } }
+        defer { for _ in 0..<busy { release.signal() } }
+        let start = Date()
+        #expect(throws: Gopass.Failure.timedOut) { try fake.vault.gopass.entry("a") }
         #expect(Date().timeIntervalSince(start) < 30)
     }
 
@@ -279,7 +292,7 @@ struct VaultTests {
         #expect(throws: Gopass.Failure.timedOut) {
             try fake.vault.gopass.until(start.addingTimeInterval(0.3)).entry("a")
         }
-        // Far below the fake's sleep: starting a process can take seconds on a cold CI runner.
+        // Far below the fake's sleep: the run was ended, not waited out.
         #expect(Date().timeIntervalSince(start) < 30)
         #expect(throws: Gopass.Failure.late) { try fake.vault.gopass.until(start).entry("a") }
     }

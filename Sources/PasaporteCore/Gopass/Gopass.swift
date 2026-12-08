@@ -14,6 +14,8 @@ public struct Gopass: Sendable {
 
     /// How long the pipes may stay open after gopass exits.
     private static let drainTime: TimeInterval = 2
+    /// How long the group has after SIGTERM before SIGKILL.
+    private static let killTime: TimeInterval = 2
 
     public enum Failure: Error, Equatable, CustomStringConvertible {
         case notInstalled
@@ -141,43 +143,73 @@ public struct Gopass: Sendable {
         try? stderr.fileHandleForWriting.close()
         try? stdin?.fileHandleForReading.close()
 
+        // Blocking reads and writes get threads of their own, never GCD's
+        // shared pool: with a few CPUs that pool runs out of threads, and
+        // whatever waits in it waits for a pipe to close.
         let group = DispatchGroup()
         let collected = Collected()
-        DispatchQueue.global(qos: .userInitiated).async(group: group) {
-            collected.output = stdout.fileHandleForReading.readDataToEndOfFile()
-        }
-        DispatchQueue.global(qos: .userInitiated).async(group: group) {
-            collected.errors = stderr.fileHandleForReading.readDataToEndOfFile()
-        }
+        Self.detach(group) { collected.output = stdout.fileHandleForReading.readDataToEndOfFile() }
+        Self.detach(group) { collected.errors = stderr.fileHandleForReading.readDataToEndOfFile() }
         if let input, let stdin {
             let handle = stdin.fileHandleForWriting
             _ = fcntl(handle.fileDescriptor, F_SETNOSIGPIPE, 1)
-            DispatchQueue.global(qos: .userInitiated).async {
+            Self.detach {
                 try? handle.write(contentsOf: input)
                 try? handle.close()
             }
         }
-        // The group's ID is gopass's PID, and it stays taken while any
-        // process of the group lives, so the later SIGKILL reaches no stranger.
-        let watchdog = DispatchWorkItem {
-            collected.timedOut = true
-            kill(-pid, SIGTERM)
-            DispatchQueue.global().asyncAfter(deadline: .now() + 2) { kill(-pid, SIGKILL) }
-        }
-        DispatchQueue.global().asyncAfter(deadline: .now() + limit, execute: watchdog)
-
-        var status: Int32 = 0
-        while waitpid(pid, &status, 0) == -1 && errno == EINTR {}
-        watchdog.cancel()
+        let (status, timedOut) = Self.wait(for: pid, limit: limit)
         // Read to EOF, not to the exit: the last chunk comes after it. A
         // process of the group left behind may hold the pipes open, so the
         // wait for EOF is bounded.
         let drained = group.wait(timeout: .now() + Self.drainTime) == .success
-        if collected.timedOut || !drained { throw .timedOut }
+        if timedOut || !drained { throw .timedOut }
         return Output(
             status: Self.exitCode(status),
             stdout: String(decoding: collected.output, as: UTF8.self),
             stderr: String(decoding: collected.errors, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// Waits on this thread for gopass to exit. Past [limit] it ends the
+    /// group: SIGTERM, then SIGKILL [killTime] later, also when gopass itself
+    /// has exited by then, so a `gpg` it left behind is ended too. The group's
+    /// ID is gopass's PID, and it stays taken while any process of the group
+    /// lives, so the SIGKILL reaches no stranger.
+    private static func wait(for pid: pid_t, limit: TimeInterval) -> (status: Int32, timedOut: Bool) {
+        let end = Date().addingTimeInterval(limit)
+        var status: Int32 = 0
+        var terminated: Date?
+        var killed = false
+        while true {
+            let result = waitpid(pid, &status, WNOHANG)
+            if result == pid || (result == -1 && errno != EINTR) { break }
+            let now = Date()
+            if terminated == nil, now >= end {
+                kill(-pid, SIGTERM)
+                terminated = now
+            } else if let terminated, !killed, now.timeIntervalSince(terminated) >= killTime {
+                kill(-pid, SIGKILL)
+                killed = true
+            }
+            usleep(10_000)
+        }
+        if let terminated, !killed {
+            let delay = max(0, killTime - Date().timeIntervalSince(terminated))
+            detach {
+                Thread.sleep(forTimeInterval: delay)
+                kill(-pid, SIGKILL)
+            }
+        }
+        return (status, terminated != nil)
+    }
+
+    /// Runs [work] on a new thread, inside [group] when one is given.
+    private static func detach(_ group: DispatchGroup? = nil, _ work: @escaping @Sendable () -> Void) {
+        group?.enter()
+        Thread.detachNewThread {
+            work()
+            group?.leave()
+        }
     }
 
     /// Starts gopass as the leader of a new process group, with only the
@@ -242,7 +274,6 @@ private final class Collected: @unchecked Sendable {
     private let lock = NSLock()
     private var _output = Data()
     private var _errors = Data()
-    private var _timedOut = false
 
     var output: Data {
         get { lock.withLock { _output } }
@@ -252,11 +283,6 @@ private final class Collected: @unchecked Sendable {
     var errors: Data {
         get { lock.withLock { _errors } }
         set { lock.withLock { _errors = newValue } }
-    }
-
-    var timedOut: Bool {
-        get { lock.withLock { _timedOut } }
-        set { lock.withLock { _timedOut = newValue } }
     }
 }
 
