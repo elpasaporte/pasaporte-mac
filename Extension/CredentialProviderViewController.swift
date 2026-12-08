@@ -6,6 +6,8 @@ import SwiftUI
 /// runs gopass; this side only asks, shows a list, and verifies the user.
 final class CredentialProviderViewController: ASCredentialProviderViewController {
     private let model = ChoiceModel()
+    /// The last check that let a password fill, for this process only.
+    private static var grace = VerificationGrace()
 
     override func loadView() {
         view = NSHostingView(rootView: ChoiceView(model: model, cancel: { [weak self] in self?.cancel(.userCanceled) }))
@@ -86,6 +88,14 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     // MARK: Ceremonies
 
     private func fillPassword(record: String, user: String) async {
+        // gpg-agent may hold the passphrase, so gopass alone would not ask:
+        // the person is checked here, at most once a grace period.
+        if Self.grace.needsCheck() {
+            guard await UserVerification.verify(reason: "fill the password of \(record)") else {
+                return cancel(.userCanceled)
+            }
+            Self.grace.record()
+        }
         do {
             guard case .password(let password) = try await AgentClient.send(.password(record: record)) else {
                 return cancel(.failed)

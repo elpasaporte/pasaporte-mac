@@ -144,3 +144,17 @@ struct PasskeyVerificationTests {
         #expect(verification.required == required)
     }
 }
+
+struct VerificationGraceTests {
+    @Test func aFillIsCheckedFirstAndAgainOnceTheGraceIsOver() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        var grace = VerificationGrace(duration: 60)
+        #expect(grace.needsCheck(at: start))
+        grace.record(at: start)
+        #expect(!grace.needsCheck(at: start))
+        #expect(!grace.needsCheck(at: start.addingTimeInterval(59)))
+        #expect(grace.needsCheck(at: start.addingTimeInterval(60)))
+        // A clock that went back never extends the grace.
+        #expect(grace.needsCheck(at: start.addingTimeInterval(-1)))
+    }
+}

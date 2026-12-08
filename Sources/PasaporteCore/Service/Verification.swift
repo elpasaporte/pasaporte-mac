@@ -17,3 +17,31 @@ public struct PasskeyVerification: Sendable, Equatable {
         self.required = required
     }
 }
+
+/// Whether filling a password needs the person checked first. A check that
+/// passed covers the fills of the next [duration] seconds, so a page that
+/// asks twice does not prompt twice. The time lives in memory only: a new
+/// extension process asks again.
+public struct VerificationGrace: Sendable {
+    public static let defaultDuration: TimeInterval = 60
+
+    public let duration: TimeInterval
+    private var lastCheck: Date?
+
+    public init(duration: TimeInterval = defaultDuration) {
+        self.duration = duration
+    }
+
+    /// True before any check, once [duration] has passed since the last one,
+    /// and when the clock went back.
+    public func needsCheck(at now: Date = Date()) -> Bool {
+        guard let lastCheck else { return true }
+        let elapsed = now.timeIntervalSince(lastCheck)
+        return elapsed < 0 || elapsed >= duration
+    }
+
+    /// Records a check that passed at [now].
+    public mutating func record(at now: Date = Date()) {
+        lastCheck = now
+    }
+}
