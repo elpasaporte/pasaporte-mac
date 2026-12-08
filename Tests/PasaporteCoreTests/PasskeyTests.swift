@@ -130,3 +130,17 @@ struct PasskeyTests {
         #expect(WebAuthn.isExcluded([new.id], [old, new]))
     }
 }
+
+struct PasskeyVerificationTests {
+    @Test(arguments: [false, true])
+    func aFailedOrCancelledCheckEndsTheCeremonyWhateverTheSiteAsked(required: Bool) {
+        #expect(PasskeyVerification(succeeded: false, required: required) == nil)
+    }
+
+    @Test(arguments: [false, true])
+    func aPassedCheckIsReportedWithTheSitesPreference(required: Bool) throws {
+        let verification = try #require(PasskeyVerification(succeeded: true, required: required))
+        #expect(verification.verified)
+        #expect(verification.required == required)
+    }
+}

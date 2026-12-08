@@ -98,11 +98,14 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     }
 
     private func assert(_ parameters: Parameters) async {
-        let verified = await UserVerification.verify(reason: "sign in to \(parameters.rpId) with a passkey")
-        if parameters.preference == .required && !verified { return cancel(.userCanceled) }
+        guard
+            let verification = PasskeyVerification(
+                succeeded: await UserVerification.verify(reason: "sign in to \(parameters.rpId) with a passkey"),
+                required: parameters.preference == .required)
+        else { return cancel(.userCanceled) }
         let request = AssertionRequest(
             rpId: parameters.rpId, clientDataHash: parameters.clientDataHash, allowed: parameters.allowed,
-            verified: verified, verificationRequired: parameters.preference == .required)
+            verified: verification.verified, verificationRequired: verification.required)
         do {
             guard case .assertion(let result) = try await AgentClient.send(.assert(request)) else {
                 return cancel(.failed)
@@ -120,14 +123,16 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
 
     private func register(_ request: ASPasskeyCredentialRequest, _ identity: ASPasskeyCredentialIdentity) async {
         let rpId = identity.relyingPartyIdentifier
-        let required = request.userVerificationPreference == .required
-        let verified = await UserVerification.verify(reason: "save a passkey for \(rpId) in your password store")
-        if required && !verified { return cancel(.userCanceled) }
+        guard
+            let verification = PasskeyVerification(
+                succeeded: await UserVerification.verify(reason: "save a passkey for \(rpId) in your password store"),
+                required: request.userVerificationPreference == .required)
+        else { return cancel(.userCanceled) }
         let registration = RegistrationRequest(
             rpId: rpId, userName: identity.userName, userDisplayName: identity.userName,
             userHandle: identity.userHandle, supportedAlgorithms: request.supportedAlgorithms.map(\.rawValue),
-            excluded: (request.excludedCredentials ?? []).map(\.credentialID), verified: verified,
-            verificationRequired: required)
+            excluded: (request.excludedCredentials ?? []).map(\.credentialID), verified: verification.verified,
+            verificationRequired: verification.required)
         do {
             guard case .registration(let result) = try await AgentClient.send(.register(registration)) else {
                 return cancel(.failed)
