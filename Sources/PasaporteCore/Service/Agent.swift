@@ -63,4 +63,46 @@ public enum Agent {
     public static func decode(_ response: Data) throws -> AgentResponse {
         try JSONDecoder().decode(AgentResponse.self, from: response)
     }
+
+    /// How long the extension waits for an answer: a counting passkey's
+    /// assertion runs gopass twice, and each run ends itself by its timeout.
+    public static let replyTimeout: TimeInterval = 2 * Gopass.defaultTimeout + 10
+
+    /// The agent did not answer within `replyTimeout`.
+    public struct TimedOut: LocalizedError {
+        public var errorDescription: String? { "the Pasaporte agent did not answer in time" }
+    }
+
+    /// What [start] hands to its callback, or `TimedOut` once [timeout] has
+    /// passed. Only the first of the two counts; a later answer is dropped.
+    public static func waitForReply<T: Sendable>(
+        timeout: TimeInterval, _ start: (@escaping @Sendable (Result<T, any Error>) -> Void) -> Void
+    ) async throws -> T {
+        let reply = Reply<T>()
+        return try await withCheckedThrowingContinuation { continuation in
+            reply.continuation = continuation
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { reply.resume(.failure(TimedOut())) }
+            start { reply.resume($0) }
+        }
+    }
+}
+
+/// A continuation that is resumed once, by whichever of the answer and the
+/// timeout comes first.
+private final class Reply<T: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _continuation: CheckedContinuation<T, any Error>?
+
+    var continuation: CheckedContinuation<T, any Error>? {
+        get { lock.withLock { _continuation } }
+        set { lock.withLock { _continuation = newValue } }
+    }
+
+    func resume(_ result: Result<T, any Error>) {
+        let continuation = lock.withLock {
+            defer { _continuation = nil }
+            return _continuation
+        }
+        continuation?.resume(with: result)
+    }
 }

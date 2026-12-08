@@ -35,9 +35,11 @@ public struct Gopass: Sendable {
     /// Added to the inherited environment: tests point gopass at a throwaway store with it.
     public let extraEnvironment: [String: String]
     /// Long enough for a person to type a passphrase into pinentry.
+    public static let defaultTimeout: TimeInterval = 120
+
     public let timeout: TimeInterval
 
-    public init(executable: URL, extraEnvironment: [String: String] = [:], timeout: TimeInterval = 120) {
+    public init(executable: URL, extraEnvironment: [String: String] = [:], timeout: TimeInterval = defaultTimeout) {
         self.executable = executable
         self.extraEnvironment = extraEnvironment
         self.timeout = timeout
@@ -104,24 +106,18 @@ public struct Gopass: Sendable {
     }
 
     /// Runs gopass to the end: both pipes are read as they fill and to EOF,
-    /// stdin is written without SIGPIPE, and a run past [timeout] is ended
-    /// with SIGTERM, then SIGKILL.
+    /// stdin is written without SIGPIPE, and a run past [timeout] is ended.
+    /// gopass leads a process group of its own, so the end reaches the `gpg`
+    /// it started too: SIGTERM to the group, then SIGKILL.
     func run(_ arguments: [String], input: Data?) throws(Failure) -> Output {
-        let process = Process()
-        process.executableURL = executable
-        process.arguments = arguments
-        process.environment = environment()
         let stdout = Pipe()
         let stderr = Pipe()
-        let stdin = Pipe()
-        process.standardOutput = stdout
-        process.standardError = stderr
-        process.standardInput = input == nil ? FileHandle.nullDevice : stdin
-        do {
-            try process.run()
-        } catch {
-            throw .failed(status: -1, message: error.localizedDescription)
-        }
+        let stdin = input.map { _ in Pipe() }
+        let pid = try spawn(arguments, stdin: stdin, stdout: stdout, stderr: stderr)
+        // The child holds its own copies; EOF comes only once ours are closed.
+        try? stdout.fileHandleForWriting.close()
+        try? stderr.fileHandleForWriting.close()
+        try? stdin?.fileHandleForReading.close()
 
         let group = DispatchGroup()
         let collected = Collected()
@@ -131,7 +127,7 @@ public struct Gopass: Sendable {
         DispatchQueue.global(qos: .userInitiated).async(group: group) {
             collected.errors = stderr.fileHandleForReading.readDataToEndOfFile()
         }
-        if let input {
+        if let input, let stdin {
             let handle = stdin.fileHandleForWriting
             _ = fcntl(handle.fileDescriptor, F_SETNOSIGPIPE, 1)
             DispatchQueue.global(qos: .userInitiated).async {
@@ -139,26 +135,72 @@ public struct Gopass: Sendable {
                 try? handle.close()
             }
         }
-        let pid = process.processIdentifier
+        // The group's ID is gopass's PID, and it stays taken while any
+        // process of the group lives, so the later SIGKILL reaches no stranger.
         let watchdog = DispatchWorkItem {
             collected.timedOut = true
-            kill(pid, SIGTERM)
-            DispatchQueue.global().asyncAfter(deadline: .now() + 2) { if !collected.finished { kill(pid, SIGKILL) } }
+            kill(-pid, SIGTERM)
+            DispatchQueue.global().asyncAfter(deadline: .now() + 2) { kill(-pid, SIGKILL) }
         }
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: watchdog)
 
-        process.waitUntilExit()
-        collected.finished = true
+        var status: Int32 = 0
+        while waitpid(pid, &status, 0) == -1 && errno == EINTR {}
         watchdog.cancel()
         // Read to EOF, not to the exit: the last chunk comes after it. A
-        // child gopass left behind (a pinentry) may hold the pipes open, so
-        // the wait for EOF is bounded.
+        // process of the group left behind may hold the pipes open, so the
+        // wait for EOF is bounded.
         let drained = group.wait(timeout: .now() + Self.drainTime) == .success
         if collected.timedOut || !drained { throw .timedOut }
         return Output(
-            status: process.terminationStatus,
+            status: Self.exitCode(status),
             stdout: String(decoding: collected.output, as: UTF8.self),
             stderr: String(decoding: collected.errors, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// Starts gopass as the leader of a new process group, with only the
+    /// three pipes open and the signals at their defaults.
+    private func spawn(_ arguments: [String], stdin: Pipe?, stdout: Pipe, stderr: Pipe) throws(Failure) -> pid_t {
+        var actions: posix_spawn_file_actions_t?
+        posix_spawn_file_actions_init(&actions)
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        if let stdin {
+            posix_spawn_file_actions_adddup2(&actions, stdin.fileHandleForReading.fileDescriptor, STDIN_FILENO)
+        } else {
+            posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0)
+        }
+        posix_spawn_file_actions_adddup2(&actions, stdout.fileHandleForWriting.fileDescriptor, STDOUT_FILENO)
+        posix_spawn_file_actions_adddup2(&actions, stderr.fileHandleForWriting.fileDescriptor, STDERR_FILENO)
+
+        var attributes: posix_spawnattr_t?
+        posix_spawnattr_init(&attributes)
+        defer { posix_spawnattr_destroy(&attributes) }
+        posix_spawnattr_setflags(
+            &attributes,
+            Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
+        posix_spawnattr_setpgroup(&attributes, 0)
+        var signals = sigset_t()
+        sigemptyset(&signals)
+        posix_spawnattr_setsigmask(&attributes, &signals)
+        sigfillset(&signals)
+        posix_spawnattr_setsigdefault(&attributes, &signals)
+
+        let argv = [executable.path] + arguments
+        let envp = environment().map { "\($0.key)=\($0.value)" }
+        var pid: pid_t = 0
+        let result = withCStrings(argv) { argv in
+            withCStrings(envp) { envp in
+                posix_spawn(&pid, executable.path, &actions, &attributes, argv, envp)
+            }
+        }
+        guard result == 0 else { throw .failed(status: -1, message: String(cString: strerror(result))) }
+        return pid
+    }
+
+    /// A `waitpid` status as a shell reports it: the exit code, or 128 plus the signal.
+    static func exitCode(_ status: Int32) -> Int32 {
+        let signal = status & 0x7f
+        return signal == 0 ? (status >> 8) & 0xff : 128 + signal
     }
 
     /// The inherited environment, with gopass's own folder and Homebrew's on
@@ -179,7 +221,6 @@ private final class Collected: @unchecked Sendable {
     private var _output = Data()
     private var _errors = Data()
     private var _timedOut = false
-    private var _finished = false
 
     var output: Data {
         get { lock.withLock { _output } }
@@ -195,9 +236,11 @@ private final class Collected: @unchecked Sendable {
         get { lock.withLock { _timedOut } }
         set { lock.withLock { _timedOut = newValue } }
     }
+}
 
-    var finished: Bool {
-        get { lock.withLock { _finished } }
-        set { lock.withLock { _finished = newValue } }
-    }
+/// [strings] as a NULL-terminated array of C strings, for `posix_spawn`.
+private func withCStrings<R>(_ strings: [String], _ body: (UnsafePointer<UnsafeMutablePointer<CChar>?>) -> R) -> R {
+    let pointers = strings.map { strdup($0) } + [nil]
+    defer { pointers.forEach { free($0) } }
+    return pointers.withUnsafeBufferPointer { body($0.baseAddress!) }
 }

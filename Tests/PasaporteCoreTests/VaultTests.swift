@@ -74,6 +74,22 @@ struct GopassTests {
         #expect(Date().timeIntervalSince(start) < 5)
     }
 
+    @Test func aRunPastItsTimeEndsTheProcessesGopassStarted() throws {
+        let pidFile = try temporaryDirectory().appending(path: "child")
+        let fake = try FakeStore(extra: ["FAKE_SLEEP": "10", "FAKE_CHILD": pidFile.path], timeout: 0.3)
+        #expect(throws: Gopass.Failure.timedOut) { try fake.vault.gopass.entry("a") }
+        let child = try #require(
+            pid_t(try String(contentsOf: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+        let deadline = Date().addingTimeInterval(5)
+        while kill(child, 0) == 0 && Date() < deadline { usleep(50_000) }
+        #expect(kill(child, 0) == -1 && errno == ESRCH)
+    }
+
+    @Test func anExitStatusReadsAsAShellReportsIt() {
+        #expect(Gopass.exitCode(11 << 8) == 11)
+        #expect(Gopass.exitCode(SIGTERM) == 128 + SIGTERM)
+    }
+
     @Test func theStoreFolderComesFromGopassConfig() throws {
         let fake = try FakeStore()
         #expect(try fake.vault.gopass.storePath() == fake.root.path)
@@ -214,5 +230,24 @@ struct VaultTests {
         }
         #expect(message.hasPrefix("invalid request"))
         #expect(Agent.serviceName(appGroup: "TEAM.group") == "TEAM.group.agent")
+    }
+}
+
+struct AgentReplyTests {
+    @Test func anAnswerIsReturned() async throws {
+        let answer: Int = try await Agent.waitForReply(timeout: 5) { done in done(.success(42)) }
+        #expect(answer == 42)
+    }
+
+    @Test func noAnswerEndsInTimeAndALateOneIsDropped() async throws {
+        let start = Date()
+        await #expect(throws: Agent.TimedOut.self) {
+            let _: Int = try await Agent.waitForReply(timeout: 0.1) { done in
+                DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { done(.success(1)) }
+            }
+        }
+        #expect(Date().timeIntervalSince(start) < 0.3)
+        // The late answer must not resume the continuation a second time.
+        try await Task.sleep(for: .milliseconds(400))
     }
 }

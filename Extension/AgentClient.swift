@@ -22,16 +22,16 @@ enum AgentClient {
         connection.remoteObjectInterface = NSXPCInterface(with: AgentXPC.self)
         connection.resume()
         defer { connection.invalidate() }
-        let data: Data = try await withCheckedThrowingContinuation { continuation in
+        // A request that outlives the wait is dropped with the connection.
+        let data: Data = try await Agent.waitForReply(timeout: Agent.replyTimeout) { done in
             let proxy = connection.remoteObjectProxyWithErrorHandler { error in
-                continuation.resume(
-                    throwing: Failure(message: "the Pasaporte agent is not running: \(error.localizedDescription)"))
+                done(.failure(Failure(message: "the Pasaporte agent is not running: \(error.localizedDescription)")))
             }
             guard let agent = proxy as? AgentXPC else {
-                continuation.resume(throwing: Failure(message: "the Pasaporte agent answers another interface"))
+                done(.failure(Failure(message: "the Pasaporte agent answers another interface")))
                 return
             }
-            agent.perform(body) { continuation.resume(returning: $0) }
+            agent.perform(body) { done(.success($0)) }
         }
         let response = try Agent.decode(data)
         if case .failure(let message, let excluded) = response { throw Failure(message: message, excluded: excluded) }
