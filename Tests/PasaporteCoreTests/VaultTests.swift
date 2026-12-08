@@ -112,8 +112,10 @@ struct GopassTests {
         #expect(FileManager.default.isExecutableFile(atPath: relative))
         #expect(throws: Gopass.Failure.notInstalled) { try Gopass.locate(configured: relative, environment: [:]) }
         let folder = String(relative.dropLast("/gopass".count))
-        let found = try? Gopass.locate(configured: nil, environment: ["PATH": folder])
-        #expect(found.map { $0.executable.path.hasPrefix("/") } ?? true)
+        // Homebrew's folders are left out: a real gopass there would be found instead.
+        #expect(throws: Gopass.Failure.notInstalled) {
+            try Gopass.locate(configured: nil, environment: ["PATH": folder], searchPaths: [])
+        }
     }
 }
 

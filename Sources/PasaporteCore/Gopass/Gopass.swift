@@ -60,11 +60,12 @@ public struct Gopass: Sendable {
         Gopass(executable: executable, extraEnvironment: extraEnvironment, timeout: timeout, deadline: deadline)
     }
 
-    /// The gopass at [configured], else the first one in Homebrew's folders or
+    /// The gopass at [configured], else the first one in [searchPaths] or
     /// on `PATH`. Only absolute paths count: a relative one would be read
     /// against whatever folder the agent happens to run in.
     public static func locate(
-        configured: String?, environment: [String: String] = ProcessInfo.processInfo.environment
+        configured: String?, environment: [String: String] = ProcessInfo.processInfo.environment,
+        searchPaths: [String] = searchPaths
     ) throws(Failure) -> Gopass {
         let path = environment["PATH"].map { $0.split(separator: ":").map(String.init) } ?? []
         let candidates =
