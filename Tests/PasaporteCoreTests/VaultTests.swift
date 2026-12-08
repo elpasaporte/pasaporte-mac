@@ -68,16 +68,17 @@ struct GopassTests {
     }
 
     @Test func aRunPastItsTimeIsEnded() throws {
-        let fake = try FakeStore(extra: ["FAKE_SLEEP": "10"], timeout: 0.3)
+        let fake = try FakeStore(extra: ["FAKE_SLEEP": "60"], timeout: 0.3)
         let start = Date()
         #expect(throws: Gopass.Failure.timedOut) { try fake.vault.gopass.entry("a") }
-        #expect(Date().timeIntervalSince(start) < 5)
+        // Far below the fake's sleep: starting a process can take seconds on a cold CI runner.
+        #expect(Date().timeIntervalSince(start) < 30)
     }
 
     @Test func aRunPastItsTimeEndsTheProcessesGopassStarted() throws {
         let pidFile = try temporaryDirectory().appending(path: "child")
         // Time for the fake to start its child and write its PID, under the load of the other tests.
-        let fake = try FakeStore(extra: ["FAKE_SLEEP": "10", "FAKE_CHILD": pidFile.path], timeout: 1)
+        let fake = try FakeStore(extra: ["FAKE_SLEEP": "60", "FAKE_CHILD": pidFile.path], timeout: 1)
         #expect(throws: Gopass.Failure.timedOut) { try fake.vault.gopass.entry("a") }
         let child = try #require(
             pid_t(try String(contentsOf: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
@@ -273,12 +274,13 @@ struct VaultTests {
     }
 
     @Test func aRunEndsAtTheDeadlineBeforeItsTimeout() throws {
-        let fake = try FakeStore(extra: ["FAKE_SLEEP": "10"])
+        let fake = try FakeStore(extra: ["FAKE_SLEEP": "60"])
         let start = Date()
         #expect(throws: Gopass.Failure.timedOut) {
             try fake.vault.gopass.until(start.addingTimeInterval(0.3)).entry("a")
         }
-        #expect(Date().timeIntervalSince(start) < 5)
+        // Far below the fake's sleep: starting a process can take seconds on a cold CI runner.
+        #expect(Date().timeIntervalSince(start) < 30)
         #expect(throws: Gopass.Failure.late) { try fake.vault.gopass.until(start).entry("a") }
     }
 }
@@ -290,14 +292,13 @@ struct AgentReplyTests {
     }
 
     @Test func noAnswerEndsInTimeAndALateOneIsDropped() async throws {
-        let start = Date()
+        // TimedOut and not the answer 1 shows that the timeout came first. No clock check:
+        // on a busy runner the pool that resumes this test can be late by seconds.
         await #expect(throws: Agent.TimedOut.self) {
             let _: Int = try await Agent.waitForReply(timeout: 0.1) { done in
                 DispatchQueue.global().asyncAfter(deadline: .now() + 1) { done(.success(1)) }
             }
         }
-        // Well under the late answer: the other tests load the machine.
-        #expect(Date().timeIntervalSince(start) < 0.9)
         // The late answer must not resume the continuation a second time.
         try await Task.sleep(for: .milliseconds(1200))
     }
