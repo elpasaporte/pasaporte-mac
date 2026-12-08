@@ -125,6 +125,15 @@ struct SettingsTests {
         #expect(Settings.updating(text, key: "store", value: "~/old") == text)
     }
 
+    @Test func theLineReadIsTheLineWrittenAndDuplicatesAreDropped() {
+        let text = "store = \"/first\"\n# note\nstore = \"/last\"\n"
+        #expect(Settings.parse(text).store == "/last")
+        #expect(Settings.updating(text, key: "store", value: "/new") == "# note\nstore = \"/new\"\n")
+        // Even an unchanged value drops the line that parse ignores.
+        #expect(Settings.updating(text, key: "store", value: "/last") == "# note\nstore = \"/last\"\n")
+        #expect(Settings.updating(text, key: "store", value: nil) == "# note\n")
+    }
+
     @Test func savingKeepsCommentsAndFollowsTheXDGFolder() throws {
         let home = try temporaryDirectory()
         let url = Settings.defaultURL(environment: ["XDG_CONFIG_HOME": home.path])

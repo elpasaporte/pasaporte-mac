@@ -61,15 +61,19 @@ public struct Settings: Sendable, Equatable {
     }
 
     /// [text] with [key] set to [value] on its own line, or that line removed
-    /// when [value] is nil. Every other line is kept byte for byte.
+    /// when [value] is nil. As `parse` reads the last line of a key, that is
+    /// the line rewritten; the key's earlier lines are dropped. Every other
+    /// line is kept byte for byte.
     public static func updating(_ text: String, key: String, value: String?) -> String {
         var lines = text.isEmpty ? [] : text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         let trailingNewline = lines.last == ""
         if trailingNewline { lines.removeLast() }
         let line = value.map { "\(key) = \(quote($0))" }
-        if let index = lines.firstIndex(where: { keyValue(Substring($0))?.0 == key }) {
-            if keyValue(Substring(lines[index]))?.1 == value { return text }
+        let indices = lines.indices.filter { keyValue(Substring(lines[$0]))?.0 == key }
+        if let index = indices.last {
+            if indices.count == 1 && keyValue(Substring(lines[index]))?.1 == value { return text }
             if let line { lines[index] = line } else { lines.remove(at: index) }
+            for duplicate in indices.dropLast().reversed() { lines.remove(at: duplicate) }
         } else if let line {
             lines.append(line)
         } else {
