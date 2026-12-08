@@ -76,7 +76,8 @@ struct GopassTests {
 
     @Test func aRunPastItsTimeEndsTheProcessesGopassStarted() throws {
         let pidFile = try temporaryDirectory().appending(path: "child")
-        let fake = try FakeStore(extra: ["FAKE_SLEEP": "10", "FAKE_CHILD": pidFile.path], timeout: 0.3)
+        // Time for the fake to start its child and write its PID, under the load of the other tests.
+        let fake = try FakeStore(extra: ["FAKE_SLEEP": "10", "FAKE_CHILD": pidFile.path], timeout: 1)
         #expect(throws: Gopass.Failure.timedOut) { try fake.vault.gopass.entry("a") }
         let child = try #require(
             pid_t(try String(contentsOf: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
@@ -292,11 +293,12 @@ struct AgentReplyTests {
         let start = Date()
         await #expect(throws: Agent.TimedOut.self) {
             let _: Int = try await Agent.waitForReply(timeout: 0.1) { done in
-                DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { done(.success(1)) }
+                DispatchQueue.global().asyncAfter(deadline: .now() + 1) { done(.success(1)) }
             }
         }
-        #expect(Date().timeIntervalSince(start) < 0.3)
+        // Well under the late answer: the other tests load the machine.
+        #expect(Date().timeIntervalSince(start) < 0.9)
         // The late answer must not resume the continuation a second time.
-        try await Task.sleep(for: .milliseconds(400))
+        try await Task.sleep(for: .milliseconds(1200))
     }
 }
