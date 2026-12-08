@@ -21,7 +21,7 @@ public enum AgentRequest: Codable, Sendable {
 public enum AgentResponse: Codable, Sendable {
     case identities(Identities)
     case candidates([PasswordIdentity])
-    case passkeys([PasskeyIdentity])
+    case passkeys(SitePasskeys)
     case password(String)
     case assertion(AssertionResult)
     case registration(RegistrationResult)

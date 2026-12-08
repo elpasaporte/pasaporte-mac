@@ -114,7 +114,23 @@ struct VaultTests {
         let identities = fake.vault.identities()
         #expect(identities.passkeys == [registered.identity])
         #expect(identities.passwords.isEmpty)
-        #expect(try fake.vault.passkeys(for: "example.com").map(\.userName) == ["alice"])
+        #expect(try fake.vault.passkeys(for: "example.com").passkeys.map(\.userName) == ["alice"])
+    }
+
+    @Test func linesThatCannotBeReadAreReportedWithTheirEntry() throws {
+        let fake = try FakeStore()
+        let registered = try fake.vault.register(registration())
+        let name = registered.identity.record
+        try fake.put(name, try fake.text(name) + "passkey: nonsense\n")
+        let expected = PasskeyLines.read(try fake.text(name)).errors.map { "\(name): \($0)" }
+        #expect(expected.count == 1)
+        #expect(expected.first?.hasPrefix("passkeys/example.com/alice: line 3: ") == true)
+        let identities = fake.vault.identities()
+        #expect(identities.passkeys == [registered.identity])
+        #expect(identities.errors == expected)
+        let site = try fake.vault.passkeys(for: "example.com")
+        #expect(site.passkeys == [registered.identity])
+        #expect(site.errors == expected)
     }
 
     @Test func aSecondPasskeyIsAppendedAndAnExcludedOneRefused() throws {

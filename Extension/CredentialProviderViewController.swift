@@ -26,11 +26,15 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     ) {
         let parameters = Parameters(requestParameters)
         model.load {
-            guard case .passkeys(let passkeys) = try await AgentClient.send(.passkeys(rpId: parameters.rpId)) else {
+            guard case .passkeys(let found) = try await AgentClient.send(.passkeys(rpId: parameters.rpId)) else {
                 return []
             }
+            // With nothing to offer, the lines that could not be read say why.
+            if found.passkeys.isEmpty && !found.errors.isEmpty {
+                throw AgentClient.Failure(message: found.errors.joined(separator: "\n"))
+            }
             return
-                passkeys
+                found.passkeys
                 .filter { parameters.allowed.isEmpty || parameters.allowed.contains($0.credentialID) }
                 .map { Choice(title: $0.userName, detail: $0.rpId, kind: .passkey($0)) }
         } choose: { [weak self] choice in

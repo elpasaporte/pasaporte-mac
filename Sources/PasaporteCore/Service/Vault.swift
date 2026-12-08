@@ -25,6 +25,13 @@ public struct Identities: Codable, Sendable, Equatable {
     public let errors: [String]
 }
 
+/// The passkeys stored for one site.
+public struct SitePasskeys: Codable, Sendable, Equatable {
+    public let passkeys: [PasskeyIdentity]
+    /// Lines that could not be read, and why; the rest are still listed.
+    public let errors: [String]
+}
+
 public struct AssertionRequest: Codable, Sendable {
     public let rpId: String
     public let clientDataHash: Data
@@ -145,7 +152,9 @@ public struct Vault: Sendable {
         var errors: [String] = []
         for item in items where PasskeyNames.isPasskeyName(item.name) {
             do {
-                passkeys += try readPasskeys(item.name).lines.map { identity($0.passkey, record: item.name) }
+                let read = try readPasskeys(item.name)
+                passkeys += read.lines.map { identity($0.passkey, record: item.name) }
+                errors += read.errors.map { "\(item.name): \($0)" }
             } catch {
                 errors.append("\(item.name): \(error)")
             }
@@ -167,14 +176,17 @@ public struct Vault: Sendable {
     }
 
     /// The passkeys stored for [rpId], decrypted to list them.
-    public func passkeys(for rpId: String) throws(VaultError) -> [PasskeyIdentity] {
+    public func passkeys(for rpId: String) throws(VaultError) -> SitePasskeys {
         var found: [PasskeyIdentity] = []
+        var errors: [String] = []
         for item in PasskeyNames.names(for: rpId, in: store.items()) {
-            found += try readPasskeys(item.name).lines
+            let read = try readPasskeys(item.name)
+            found += read.lines
                 .filter { $0.passkey.rpId == rpId }
                 .map { identity($0.passkey, record: item.name) }
+            errors += read.errors.map { "\(item.name): \($0)" }
         }
-        return found
+        return SitePasskeys(passkeys: found, errors: errors)
     }
 
     public func password(for record: String) throws(VaultError) -> String {
