@@ -36,8 +36,8 @@ check-vectors:
     set -euo pipefail
     dir=Tests/PasaporteCoreTests/Resources
     ref=$(cat "$dir/VECTORS_REF")
-    curl -fsSL "https://raw.githubusercontent.com/elpasaporte/formato/$ref/vectors/gopass-1.17.6.json" \
-        | cmp - "$dir/gopass-1.17.6.json"
+    curl -fsSL "https://raw.githubusercontent.com/elpasaporte/formato/$ref/vectors/gopass-1.17.8.json" \
+        | cmp - "$dir/gopass-1.17.8.json"
 
 # Type-check App/ and Extension/ against the macOS SDK and the built core, without Xcode.
 typecheck: build

@@ -5,14 +5,14 @@ import Testing
 
 @testable import PasaporteCore
 
-/// Against `gopass-1.17.6.json`, formato's vectors pinned at the commit in
+/// Against `gopass-1.17.8.json`, formato's vectors pinned at the commit in
 /// `VECTORS_REF` (`just vectors` updates both): passkeys made by gopass's own
-/// `pkg/passkey` v1.17.6 (test keys, made for that file), with the entries,
+/// `pkg/passkey` v1.17.8 (test keys, made for that file), with the entries,
 /// authenticator data, attestation objects and signatures gopass computed for
 /// them. Reading those lines here must give the same bytes.
 struct GopassInteropTests {
     static let fixtures: [String: [String: String]] = {
-        let url = Bundle.module.url(forResource: "gopass-1.17.6", withExtension: "json", subdirectory: "Resources")!
+        let url = Bundle.module.url(forResource: "gopass-1.17.8", withExtension: "json", subdirectory: "Resources")!
         let data = try! Data(contentsOf: url)
         return try! JSONDecoder().decode([String: [String: String]].self, from: data)
     }()
