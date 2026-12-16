@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-pasaporte-mac: a macOS AutoFill credential provider for a gopass store. The README explains the three parts (app, extension, login agent). Run `just ci` before you say a change is done.
+pasaporte-mac: a macOS AutoFill credential provider for a gopass store. `docs/design.md` explains the three parts (app, extension, login agent). Run `just ci` before you say a change is done.
 
 ## Rules that matter
 
