@@ -17,6 +17,8 @@ jobs:
         run: just check-vectors
       - name: Lint, build, test and type-check the app and the extension
         run: just ci
+      - name: Compile the core for iOS, for pasaporte-ios
+        run: just ios
       # The full app, its AutoFill extension and the agent, unsigned: a
       # runner has no team to sign for.
       - name: Build the Xcode project
