@@ -50,6 +50,15 @@ typecheck: build
         xcrun swiftc "${flags[@]}" "$part"/*.swift
     done
 
+# Compile the core for the iPhone simulator, as pasaporte-ios uses it (needs Xcode).
+ios:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p build/ios
+    find Sources/PasaporteCore -name '*.swift' -print0 | xargs -0 xcrun --sdk iphonesimulator swiftc \
+        -emit-module -emit-library -parse-as-library -module-name PasaporteCore -swift-version 6 -warnings-as-errors \
+        -target arm64-apple-ios18.0-simulator -o build/ios/libPasaporteCore.dylib
+
 # Generate the Xcode project and build the app, its extension and the agent (needs Xcode and XcodeGen).
 app *settings:
     xcodegen

@@ -18,7 +18,7 @@ let testSettings: [SwiftSetting] =
 // project.yml describes; they use PasaporteCore from this package.
 let package = Package(
     name: "Pasaporte",
-    platforms: [.macOS(.v15)],
+    platforms: [.macOS(.v15), .iOS(.v18)],
     products: [
         .library(name: "PasaporteCore", targets: ["PasaporteCore"]),
         .executable(name: "pasaporte-agent", targets: ["PasaporteAgent"]),
@@ -26,6 +26,7 @@ let package = Package(
     targets: [
         // The store, the passkey format, the matcher and the gopass runner.
         // Foundation, CryptoKit and Security only: no AppKit, no SwiftUI.
+        // pasaporte-ios builds it for the iPhone too; only macOS runs gopass.
         .target(name: "PasaporteCore"),
         // The login agent that the sandboxed extension asks over XPC.
         .executableTarget(
